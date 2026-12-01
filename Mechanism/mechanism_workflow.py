@@ -13,7 +13,6 @@ class MechanismPreprocessing:
         self.species = None
         self.reactions = None
 
-
     def main(self):
         a = ChemkinStandardizer(mech_file_path=self.mechanism_file_path, therm_file_path=self.therm_file_path)
         #a.convert_to_standard() #标准处理，按需选用
@@ -63,6 +62,7 @@ class MechanismPostprocessing:
     def __init__(self, file_path, reactions):
         self.file_path = file_path
         self.reactions = reactions
+        self.time_values = None
 
     def load_net_rate_series(self):
         """Read an Excel workbook containing reaction rate data sheets.
@@ -100,11 +100,14 @@ class MechanismPostprocessing:
 
         for df in rate_sheets:
             # Locate the time column by matching the substring "Time_(sec)"
-            time_col = next((col for col in df.columns if "Time_(sec)" in str(col)),None,)
-
-            if time_col is None:
-                raise ValueError("Time column 'Time_(sec)' not found in worksheet")
-            time_values = df[time_col].tolist()
+            if self.time_values is None:
+                time_col = next((col for col in df.columns if "Time_(sec)" in str(col)),None,)
+                if time_col is None:
+                    raise ValueError("Time column 'Time_(sec)' not found in worksheet")
+                time_series = df[time_col]
+                if isinstance(time_series, pd.DataFrame):
+                    time_series = time_series.iloc[:, 0]  # 取第一个时间列
+                self.time_values = time_series.tolist()
 
             # Select columns that contain net-rate data
             net_cols = [col for col in df.columns if 'Net' in str(col)]
@@ -120,20 +123,20 @@ class MechanismPostprocessing:
                     raise IndexError(f"Reaction index out of range: {reaction_id}")
 
                 net_r_values = df[col].tolist()
-                if len(time_values) != len(net_r_values):
+                if len(self.time_values) != len(net_r_values):
                     raise ValueError(
                         f"Time/rate length mismatch for reaction {reaction_id}"
                     )
 
                 # Append the parsed time-series net rate to the reaction dict
                 rate_record = {
-                    "time_s": time_values.copy(),
+                    "time_s": self.time_values.copy(),
                     "values": net_r_values,
                     "unit": "mol/cm3/s",
                 }
                 self.reactions[reaction_id]["rate_net"].append(rate_record)
         print(f'Loading the reaction rate file: {self.file_path}')
-        return self.reactions
+        return self.reactions,
 
 class Process:
     def __init__(self, species, reactions,
@@ -165,10 +168,10 @@ class MechanismWorkflow:
         self.output_file_path = output_file_path
 
     def main(self):
-        temp_input = input('Please enter the temperature in Kelvin (default 1200): ')
-        temp = float(temp_input) if temp_input.strip() else 1200.0
-        pressure_input = input('Please enter the pressure in Pa (default 101325): ')
-        pressure = float(pressure_input) if pressure_input.strip() else 101325.0
+        temp_input = 1200.0  #input('Please enter the temperature in Kelvin (default 1200): ')
+        temp = float(temp_input)
+        pressure_input = 101325.0 #input('Please enter the pressure in Pa (default 101325): ')
+        pressure = float(pressure_input)
 
         a = MechanismPreprocessing(t=temp, pressure=pressure, mechanism_file_path=self.mechanism_file_path
                                    , therm_file_path=self.therm_file_path)

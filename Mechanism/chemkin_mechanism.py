@@ -814,7 +814,6 @@ class ChemkinStandardizer:
                 break
 
         # 第二阶段：从 line_id 开始扫描反应主行与辅助行。
-        # ⚠️ 此起点及内层扫描需与实际输入格式一起验证；当前没有跳过空行/注释行。
         total_reactions = 0
         reversible_count = 0
         irreversible_count = 0
