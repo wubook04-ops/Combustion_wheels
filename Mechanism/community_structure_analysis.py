@@ -133,7 +133,7 @@ class AnalysisCommunityNetwork:
             # Iterate over each time point with its index.
             for idx, time_point in enumerate(self.time_points):
                 # Format the time point as a scientific notation string for the filename.
-                time_str = f"{time_point:.1e}"
+                time_str = f"{time_point:.4e}"
                 # Retrieve the community-species mapping for the current time point (one partition per dictionary).
                 comm_species = self.communities_species[idx]  # 取当前时间点对应的 partition
 
@@ -192,40 +192,58 @@ class AnalysisCommunityNetwork:
         self.extract_hub_community_mappings()
         self.merge_all_species_by_community()
         self.group_timepoints_by_hub_structure()
-        return self.state_indice
+        return self.state_indice, self.time_points
 
 class Main:
-    def __init__(self, mechanism_file_path, therm_file_path, chemkin_output_file, output_file_path, partition_save_path,
-                 start_time, end_time, threshold):
+    def __init__(self, mechanism_file_path, therm_file_path, output_file_path, partition_save_path,
+                 start_time, end_time, threshold, reaction_temperatures, reaction_pressures, n_file):
         self.mechanism_file_path = mechanism_file_path
         self.therm_file_path = therm_file_path
-        self.chemkin_output_file = chemkin_output_file
         self.output_file_path = output_file_path
         self.partition_save_path = partition_save_path
         self.start_time = start_time
         self.end_time = end_time
         self.threshold = threshold
-
+        self.reaction_temperatures = reaction_temperatures
+        self.reaction_pressures = reaction_pressures
+        self.n_file = n_file
 
     def main(self):
         from community_reaction_network import Main
-        a = Main(mechanism_file_path=self.mechanism_file_path, therm_file_path=self.therm_file_path,chemkin_output_file_path=self.chemkin_output_file,
-     output_file_path=self.output_file_path, partition_save_path=self.partition_save_path, start_time=self.start_time, end_time=self.end_time).main()
-        b = AnalysisCommunityNetwork(partition_files_path=a[0], time_points=a[1], species=a[2], reactions=a[3], threshold=self.threshold,
-                             output_file_path=self.output_file_path, partition_save_path=self.partition_save_path).main()
-        return b, a[1]
+        states = []
+        time_points = None
+        for t in self.reaction_temperatures:
+            for p in self.reaction_pressures:
+                chemkin_output_file_auto = []
+                p_str = f"{p:.0e}".replace('+', '').replace('e0', 'e')
+                file_key_name = f"{t}/{p_str}"
+                for i in range(self.n_file):
+                    f = os.path.join('DataFile', file_key_name, f'CKSoln_solution_no_1_{i+1}.csv')
+                    chemkin_output_file_auto.append(f)
+                a = Main(mechanism_file_path=self.mechanism_file_path, therm_file_path=self.therm_file_path,
+                             chemkin_output_file_path=chemkin_output_file_auto,
+                             output_file_path=self.output_file_path, partition_save_path=self.partition_save_path,
+                             start_time=self.start_time, end_time=self.end_time).main()
+                b = AnalysisCommunityNetwork(partition_files_path=a[0], time_points=a[1], species=a[2],
+                                                 reactions=a[3], threshold=self.threshold,
+                                                 output_file_path=self.output_file_path,
+                                                 partition_save_path=self.partition_save_path).main()
+                time_points = b[1]
+                states.append(b[0])
+        return states, time_points
 
 if __name__ == "__main__":
     Mechanism_file_path = "DataFile/grimech30.dat"
     Therm_file_path = "DataFile/thermo30.dat"
-    Chemkin_output_file = ['DataFile/CKSoln_solution_no_1_1.csv','DataFile/CKSoln_solution_no_1_2.csv','DataFile/CKSoln_solution_no_1_3.csv',
-                           'DataFile/CKSoln_solution_no_1_4.csv','DataFile/CKSoln_solution_no_1_5.csv','DataFile/CKSoln_solution_no_1_6.csv']
     Output_file_path = "mechanism_preprocessing_output"
     Partition_save_path = 'community_output'
     Start_time = 1e-5
     End_time = 9e-5
     Threshold = 0.02
+    Reaction_temperatures = [1500,1600]
+    Reaction_pressures = [1e5, 2e5, 3e5, 4e5, 5e5, 6e5, 7e5, 8e5, 9e5, 1e6]
+    N_file = 6
 
-    Main(mechanism_file_path=Mechanism_file_path, therm_file_path=Therm_file_path,chemkin_output_file=Chemkin_output_file,
-     output_file_path=Output_file_path, partition_save_path=Partition_save_path, start_time=Start_time, end_time=End_time,
-         threshold=Threshold,).main()
+    main = Main(mechanism_file_path=Mechanism_file_path, therm_file_path=Therm_file_path, output_file_path=Output_file_path,
+         partition_save_path=Partition_save_path, start_time=Start_time, end_time=End_time, threshold=Threshold,
+         reaction_temperatures=Reaction_temperatures, reaction_pressures=Reaction_pressures, n_file=N_file).main()

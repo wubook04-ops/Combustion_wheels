@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import os
 import matplotlib.pyplot as plt
+import time
 
 class MarkovStateModelAnalyzer:
     def __init__(self, state_indices, time_points, probability_save_path, sampling_interval=None):
@@ -53,7 +54,7 @@ class MarkovStateModelAnalyzer:
         num_trajectories = len(self.state_indices)
         num_times = len(self.time_points)
         # Initialize a zero matrix with integer dtype.
-        self.state_matrix = np.zeros((num_trajectories, num_times), dtype=int)
+        self.state_matrix = np.full((num_trajectories, num_times), -1, dtype=int)
 
         # Iterate over each trajectory's state index dictionary.
         for trajectories_idx, state_indice in enumerate(self.state_indices):    #type: ignore
@@ -164,6 +165,9 @@ class MarkovStateModelAnalyzer:
                 for i in range(seq_len - lag):
                     from_state = state_seq[i]    # Starting state ID
                     to_state = state_seq[i + lag]    # State ID after lag steps
+                    # Skipping the -1 value.
+                    if from_state < 0 or to_state < 0:
+                        continue
                     count_matrix[from_state, to_state] += 1
 
             # Build probability matrix from count matrix (float type).
@@ -259,6 +263,7 @@ class MarkovStateModelAnalyzer:
         # Initialize the relaxation time matrix with NaN.
         self.tau_matrix = np.full((n_lags, max_cols), np.nan)
 
+        eigenvalue_tolerance = 1e-10
         # Process each lag (row).
         for row, eigenvalues in enumerate(self.eigenvalues_list):
             # Physical lag time: t_lag = (lag index + 1) × sampling interval.
@@ -268,7 +273,7 @@ class MarkovStateModelAnalyzer:
             # Process each eigenvalue (column).
             for col, mag in enumerate(mags):
                 # Only consider eigenvalues with 0 < |λ| < 1.
-                if 0< mag <1:
+                if 0< mag <1 and not np.isclose(mag, 1.0, rtol=0.0, atol=eigenvalue_tolerance):
                     # Relaxation time formula: τ = -t_lag / ln(|λ|).
                     self.tau_matrix[row, col] = -t_lag / (np.log(mag))
 
@@ -326,37 +331,42 @@ class MarkovStateModelAnalyzer:
         self.plot_relaxation_curves()
 
 class Main:
-    def __init__(self, mechanism_file_path, therm_file_path, chemkin_output_file, output_file_path, partition_save_path, start_time,
-                 end_time, threshold, state_indices):
+    def __init__(self, mechanism_file_path, therm_file_path, output_file_path, partition_save_path, start_time,
+                 end_time, threshold, reaction_pressures, reaction_temperatures, n_file):
         self.mechanism_file_path = mechanism_file_path
         self.therm_file_path = therm_file_path
-        self.chemkin_output_file = chemkin_output_file
         self.output_file_path = output_file_path
         self.partition_save_path = partition_save_path
         self.start_time = start_time
         self.end_time = end_time
         self.threshold = threshold
-        self.state_indices = state_indices
+        self.reaction_pressures = reaction_pressures
+        self.reaction_temperatures = reaction_temperatures
+        self.n_file = n_file
 
     def main(self):
         from community_structure_analysis import Main
-        a = Main(mechanism_file_path=self.mechanism_file_path, therm_file_path=self.therm_file_path,chemkin_output_file=
-        self.chemkin_output_file,output_file_path=self.output_file_path, partition_save_path=self.partition_save_path,
-        start_time=self.start_time, end_time=self.end_time,threshold=self.threshold,).main()
-        MarkovStateModelAnalyzer(state_indices=self.state_indices, time_points=a[1], probability_save_path=self.partition_save_path).main()
+        a = Main(mechanism_file_path=self.mechanism_file_path, therm_file_path=self.therm_file_path, output_file_path=self.output_file_path,
+        partition_save_path=self.partition_save_path, start_time=self.start_time, end_time=self.end_time, threshold=self.threshold,
+        reaction_pressures=self.reaction_pressures, reaction_temperatures=self.reaction_temperatures, n_file=self.n_file).main()
+        MarkovStateModelAnalyzer(state_indices=a[0], time_points=a[1], probability_save_path=self.partition_save_path).main()
 
 if __name__ == "__main__":
     Mechanism_file_path = "DataFile/grimech30.dat"
     Therm_file_path = "DataFile/thermo30.dat"
-    Chemkin_output_file = ['DataFile/CKSoln_solution_no_1_1.csv','DataFile/CKSoln_solution_no_1_2.csv','DataFile/CKSoln_solution_no_1_3.csv',
-                           'DataFile/CKSoln_solution_no_1_4.csv','DataFile/CKSoln_solution_no_1_5.csv','DataFile/CKSoln_solution_no_1_6.csv']
     Output_file_path = "mechanism_preprocessing_output"
     Partition_save_path = 'community_output'
     Start_time = 1e-5
-    End_time = 2e-4
+    End_time = 2e-3
     Threshold = 0.02
-    b =[{(('CH3', 'O2'), ('CO',), ('H', 'H2', 'H2O', 'O', 'OH')): [0], (('CH3', 'H2O', 'O2', 'OH'), ('CO',), ('H', 'H2', 'O')): [1, 2, 3, 4], (('CH3', 'H', 'H2', 'H2O', 'O', 'O2', 'OH'), ('CO',)): [5], (('CH3', 'H2O', 'OH'), ('CO',), ('H', 'H2', 'O', 'O2')): [6, 7, 8]}]
+    Reaction_temperatures = [1500, 1600, 1700, 1800]
+    Reaction_pressures = [1e5, 2e5, 3e5, 4e5, 5e5, 6e5, 7e5, 8e5, 9e5, 1e6]
+    N_file = 6
 
-    Main(mechanism_file_path=Mechanism_file_path, therm_file_path=Therm_file_path,chemkin_output_file=Chemkin_output_file,
-     output_file_path=Output_file_path, partition_save_path=Partition_save_path, start_time=Start_time, end_time=End_time,
-         threshold=Threshold, state_indices=b).main()
+    total_start = time.time()
+    Main(mechanism_file_path=Mechanism_file_path, therm_file_path=Therm_file_path, output_file_path=Output_file_path,
+         partition_save_path=Partition_save_path, start_time=Start_time, end_time=End_time, threshold=Threshold,
+         reaction_temperatures=Reaction_temperatures, reaction_pressures=Reaction_pressures, n_file=N_file).main()
+
+    total_end = time.time()
+    print(f"[TOTAL] All conditions processed in {total_end - total_start:.2f}s")
